@@ -51,7 +51,9 @@ class UserProfile(BaseRequestModel):
 
 
 class UserPost(BaseModel):
-    WebIdLastTime: str = "1714385892"
+    # NOTE: was a stale hard-coded value "1714385892"; now generated dynamically per process start
+    # so the fingerprint timestamp is not obviously months out of date.
+    WebIdLastTime: str = str(get_timestamp("sec"))
     aid: str = "1988"
     app_language: str = "zh-Hans"
     app_name: str = "tiktok_web"
@@ -89,8 +91,13 @@ class UserPost(BaseModel):
     tz_name: str = "America%2FLos_Angeles"
     user_is_login: str = "true"
     webcast_language: str = "zh-Hans"
-    msToken: str = "SXtP7K0MMFlQmzpuWfZoxAlAaKqt-2p8oAbOHFBw-k3TA2g4jE_FXrFKf3i38lR-xNh_bV1_qfTPRnj4PXbkBfrVD2iAazeUkASIASHT0pu-Bx2_POx7O3nBBHZe2SI7CPsanerdclxHht1hcoUTlg%3D%3D"
-    _signature: str = "_02B4Z6wo000017oyWOQAAIDD9xNhTSnfaDu6MFxAAIlj23"
+    # NOTE: was a stale hard-coded msToken; now generated dynamically (falls back to a random
+    # token if TikTok's msToken endpoint is unreachable). This alone does NOT defeat TikTok
+    # risk-control, but it removes an obviously-expired token from the signed request.
+    msToken: str = TokenManager.gen_real_msToken()
+    # NOTE: the previous "_signature" field was dead code — Pydantic v2 treats leading-underscore
+    # names as private attributes, so it was never serialised into the request. Removed to avoid
+    # the false impression that a real _signature is being sent.
 
 
 class UserLike(BaseRequestModel):

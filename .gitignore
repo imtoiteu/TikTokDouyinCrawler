@@ -132,3 +132,8 @@ dmypy.json
 .idea
 /app/api/endpoints/download/
 /download/
+
+# Runtime artifacts (added during audit) — never commit logs or PID/log files
+logs/
+app.log
+server.pid

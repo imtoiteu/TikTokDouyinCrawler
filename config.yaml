@@ -25,7 +25,7 @@ Web:
 API:
   # Network Configuration
   Host_IP: 0.0.0.0    # default IP | 默认IP
-  Host_Port: 80    # default port is 80 | 默认端口为80
+  Host_Port: 8080    # changed from 80 for temp testing (80 is used by apache2) | 临时测试端口
   Docs_URL: /docs    # API documentation URL | API文档URL
   Redoc_URL: /redoc    # API documentation URL | API文档URL
 

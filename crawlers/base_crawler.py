@@ -39,7 +39,31 @@ import re
 
 from httpx import Response
 
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+
 from crawlers.utils.logger import logger
+
+# 日志中需要脱敏的敏感查询参数 (Sensitive query params that must be redacted from logs)
+_SENSITIVE_QUERY_KEYS = {
+    "mstoken", "x-bogus", "x-gnarly", "_signature", "signature",
+    "verifyfp", "s_v_web_id", "a_bogus", "x-argus", "x-ladon", "x-gorgon",
+}
+
+
+def redact_url(url) -> str:
+    """对 URL 中的敏感参数（如 msToken/X-Bogus）进行脱敏，避免令牌泄露到日志。
+    (Redact sensitive params such as msToken/X-Bogus so tokens never leak into logs.)"""
+    try:
+        parts = urlsplit(str(url))
+        if not parts.query:
+            return str(url)
+        redacted = [
+            (k, "***REDACTED***" if k.lower() in _SENSITIVE_QUERY_KEYS else v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        ]
+        return urlunsplit(parts._replace(query=urlencode(redacted)))
+    except Exception:
+        return "<unpar_seable-url>"
 from crawlers.utils.api_exceptions import (
     APIError,
     APIConnectionError,
@@ -136,6 +160,35 @@ class BaseCrawler:
         response = await self.post_fetch_data(endpoint, params, data)
         return self.parse_json(response)
 
+    def _log_empty_response(self, attempt: int, response: Response, method: str = "GET") -> None:
+        """记录空响应的详细诊断信息 (Log detailed diagnostics for an empty response).
+
+        TikTok/Douyin 的风控经常返回 HTTP 200 但空的 body。这里输出状态码、关键响应头、
+        body 的前 500 字符、脱敏后的端点和爬虫类名，方便定位是风控/签名/Cookie 问题。
+        (Risk-control often returns HTTP 200 with an empty body. We log the status code, key
+        response headers, the first 500 chars of the body, the redacted endpoint and the crawler
+        class so the real cause — risk-control vs. signature vs. cookie — is visible.)
+        """
+        # 只记录用于排障的、非敏感的响应头 (Only non-sensitive response headers useful for triage)
+        interesting = (
+            "content-length", "content-type", "server", "x-tt-logid",
+            "x-tt-trace-host", "x-ware-csp", "via", "date",
+        )
+        headers = {k: v for k, v in response.headers.items() if k.lower() in interesting}
+        body_preview = (response.text or "")[:500]
+        logger.warning(
+            "空响应 (empty response) | 第 {attempt} 次尝试 | 方法: {method} | 状态码: {status} | "
+            "爬虫: {klass} | 端点: {url} | 响应头: {headers} | body[:500]: {body!r}".format(
+                attempt=attempt + 1,
+                method=method,
+                status=response.status_code,
+                klass=self.__class__.__name__,
+                url=redact_url(response.url),
+                headers=headers,
+                body=body_preview,
+            )
+        )
+
     def parse_json(self, response: Response) -> dict:
         """解析JSON响应对象 (Parse JSON response object)
 
@@ -185,11 +238,7 @@ class BaseCrawler:
             try:
                 response = await self.aclient.get(url, follow_redirects=True)
                 if not response.text.strip() or not response.content:
-                    error_message = "第 {0} 次响应内容为空, 状态码: {1}, URL:{2}".format(attempt + 1,
-                                                                                         response.status_code,
-                                                                                         response.url)
-
-                    logger.warning(error_message)
+                    self._log_empty_response(attempt, response, method="GET")
 
                     if attempt == self._max_retries - 1:
                         raise APIRetryExhaustedError(
@@ -234,11 +283,7 @@ class BaseCrawler:
                     follow_redirects=True
                 )
                 if not response.text.strip() or not response.content:
-                    error_message = "第 {0} 次响应内容为空, 状态码: {1}, URL:{2}".format(attempt + 1,
-                                                                                         response.status_code,
-                                                                                         response.url)
-
-                    logger.warning(error_message)
+                    self._log_empty_response(attempt, response, method="POST")
 
                     if attempt == self._max_retries - 1:
                         raise APIRetryExhaustedError(
